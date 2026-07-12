@@ -1,0 +1,107 @@
+{% extends 'assetflow/base.html' %}
+
+{% block title %}Activity Logs & Alerts - AssetFlow{% endblock %}
+{% block page_title %}Activity Logs & Notifications{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- User Notifications Column -->
+    <div class="col-12 col-xl-5">
+        <div class="glass-card p-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom border-secondary">
+                <h5 class="text-light mb-0">My Notifications</h5>
+                <form action="{% url 'mark_all_read' %}" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline-primary btn-sm py-1 px-3">Mark All Read</button>
+                </form>
+            </div>
+
+            {% if notifications %}
+                <div class="d-flex flex-column gap-2" style="max-height: 600px; overflow-y: auto; padding-right: 4px;">
+                    {% for notif in notifications %}
+                    <div class="notification-item {% if not notif.is_read %}unread{% endif %}">
+                        <div class="mt-1">
+                            {% if notif.type == 'OVERDUE' %}
+                                <i class="bi bi-exclamation-triangle-fill text-danger fs-5"></i>
+                            {% elif notif.type == 'MAINTENANCE' %}
+                                <i class="bi bi-wrench text-warning fs-5"></i>
+                            {% elif notif.type == 'TRANSFER' %}
+                                <i class="bi bi-arrow-left-right text-info fs-5"></i>
+                            {% elif notif.type == 'BOOKING' %}
+                                <i class="bi bi-calendar2-check-fill text-success fs-5"></i>
+                            {% else %}
+                                <i class="bi bi-bell-fill text-primary fs-5"></i>
+                            {% endif %}
+                        </div>
+                        <div class="flex-grow-1">
+                            <p class="mb-1 text-light small" style="line-height: 1.4;">{{ notif.message }}</p>
+                            <div class="d-flex justify-content-between align-items-center mt-2">
+                                <span class="text-secondary" style="font-size: 10px;">{{ notif.created_at|date:"M d, Y h:i A" }} ({{ notif.created_at|timesince }} ago)</span>
+                                {% if not notif.is_read %}
+                                <form action="{% url 'mark_read' notif.id %}" method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-secondary btn-xs py-0 px-2" style="font-size: 10px;">Dismiss</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="text-center py-5 text-secondary">
+                    <i class="bi bi-bell-slash fs-3 mb-2 d-block"></i>
+                    No notifications history found.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Administrative Activity Logs Column -->
+    <div class="col-12 col-xl-7">
+        <div class="glass-card p-4 h-100">
+            <h5 class="text-light mb-4 pb-2 border-bottom border-secondary">Administrative Security Logs</h5>
+            
+            {% if logs %}
+                <div class="table-responsive" style="max-height: 600px; overflow-y: auto;">
+                    <table class="table glass-table text-light align-middle mb-0" style="font-size: 13px;">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Actioned By</th>
+                                <th>Operational Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for log in logs %}
+                            <tr>
+                                <td class="text-secondary" style="white-space: nowrap;">{{ log.created_at|date:"M d, h:i A" }}</td>
+                                <td>
+                                    {% if log.user %}
+                                        <span class="fw-semibold text-primary">{{ log.user.username }}</span>
+                                        <small class="text-secondary d-block" style="font-size: 10px;">{{ log.user.get_role_display }}</small>
+                                    {% else %}
+                                        <span class="text-secondary">System</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <strong class="text-light">{{ log.action }}</strong>
+                                    {% if log.details %}
+                                        <p class="text-secondary mb-0 mt-1 small" style="line-height: 1.3;">{{ log.details }}</p>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="text-center py-5 text-secondary">
+                    <i class="bi bi-journal-text fs-3 mb-2 d-block"></i>
+                    No activity logs recorded.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

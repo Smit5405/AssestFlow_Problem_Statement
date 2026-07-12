@@ -1,0 +1,311 @@
+{% extends 'assetflow/base.html' %}
+
+{% block title %}Maintenance - AssetFlow{% endblock %}
+{% block page_title %}Maintenance Management{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Action panel -->
+    <div class="col-12">
+        <div class="glass-card p-4">
+            <h5 class="text-light mb-3">Report Asset Issues</h5>
+            <button class="btn btn-premium" data-bs-toggle="modal" data-bs-target="#raiseMaintModal">
+                <i class="bi bi-exclamation-octagon me-1"></i> Raise Maintenance Request
+            </button>
+        </div>
+    </div>
+
+    <!-- Active Tickets Table -->
+    <div class="col-12">
+        <div class="glass-card p-4">
+            <h5 class="text-light mb-4">Maintenance Requests Logs</h5>
+            <div class="table-responsive">
+                <table class="table glass-table text-light align-middle">
+                    <thead>
+                        <tr>
+                            <th>Asset</th>
+                            <th>Priority</th>
+                            <th>Description</th>
+                            <th>Raised By</th>
+                            <th>Technician</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if requests %}
+                            {% for req in requests %}
+                            <tr>
+                                <td>
+                                    <div>
+                                        <span class="fw-bold text-primary">{{ req.asset.tag }}</span>
+                                        <div class="text-light small fw-semibold">{{ req.asset.name }}</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge 
+                                        {% if req.priority == 'CRITICAL' %}bg-danger
+                                        {% elif req.priority == 'HIGH' %}bg-warning text-dark
+                                        {% elif req.priority == 'MEDIUM' %}bg-primary
+                                        {% else %}bg-secondary
+                                        {% endif %}">
+                                        {{ req.get_priority_display }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="text-light small">{{ req.description }}</div>
+                                    <small class="text-secondary" style="font-size: 10px;">Created {{ req.created_at|date:"M d, Y, h:i A" }}</small>
+                                </td>
+                                <td>{{ req.raised_by.get_full_name|default:req.raised_by.username }}</td>
+                                <td>{{ req.technician.get_full_name|default:req.technician.username|default:"Not Assigned" }}</td>
+                                <td>
+                                    <span class="badge 
+                                        {% if req.status == 'PENDING' %}bg-secondary
+                                        {% elif req.status == 'APPROVED' %}bg-info
+                                        {% elif req.status == 'REJECTED' %}bg-danger
+                                        {% elif req.status == 'TECH_ASSIGNED' %}bg-warning text-dark
+                                        {% elif req.status == 'IN_PROGRESS' %}bg-primary
+                                        {% elif req.status == 'RESOLVED' %}bg-success
+                                        {% endif %}">
+                                        {{ req.get_status_display }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <!-- Asset Manager Actions -->
+                                        {% if user.role == 'ADMIN' or user.role == 'ASSET_MANAGER' %}
+                                            {% if req.status == 'PENDING' %}
+                                                <button class="btn btn-outline-success btn-sm approve-maint-btn" 
+                                                        data-id="{{ req.id }}" data-bs-toggle="modal" data-bs-target="#approveMaintModal">
+                                                    Approve
+                                                </button>
+                                                <form action="{% url 'process_maintenance' req.id 'reject' %}" method="post" class="d-inline">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
+                                                </form>
+                                            {% elif req.status == 'APPROVED' or req.status == 'TECH_ASSIGNED' %}
+                                                <button class="btn btn-outline-warning btn-sm start-maint-btn"
+                                                        data-id="{{ req.id }}" data-bs-toggle="modal" data-bs-target="#assignTechModal">
+                                                    {% if req.status == 'APPROVED' %}Assign Tech{% else %}Change Tech{% endif %}
+                                                </button>
+                                                <form action="{% url 'process_maintenance' req.id 'start_progress' %}" method="post" class="d-inline">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="btn btn-outline-primary btn-sm">Start Work</button>
+                                                </form>
+                                            {% elif req.status == 'IN_PROGRESS' %}
+                                                <button class="btn btn-success btn-sm resolve-maint-btn" 
+                                                        data-id="{{ req.id }}" data-tag="{{ req.asset.tag }}" data-name="{{ req.asset.name }}"
+                                                        data-bs-toggle="modal" data-bs-target="#resolveMaintModal">
+                                                    Resolve
+                                                </button>
+                                            {% endif %}
+                                        {% else %}
+                                            <!-- Employee technician actions -->
+                                            {% if req.technician == user and req.status == 'TECH_ASSIGNED' %}
+                                                <form action="{% url 'process_maintenance' req.id 'start_progress' %}" method="post" class="d-inline">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="btn btn-outline-primary btn-sm">Start Work</button>
+                                                </form>
+                                            {% elif req.technician == user and req.status == 'IN_PROGRESS' %}
+                                                <button class="btn btn-success btn-sm resolve-maint-btn" 
+                                                        data-id="{{ req.id }}" data-tag="{{ req.asset.tag }}" data-name="{{ req.asset.name }}"
+                                                        data-bs-toggle="modal" data-bs-target="#resolveMaintModal">
+                                                    Resolve
+                                                </button>
+                                            {% else %}
+                                                <span class="text-secondary small">No Actions</span>
+                                            {% endif %}
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="7" class="text-center text-secondary py-4">No active maintenance tickets.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Raise Request Modal -->
+<div class="modal fade" id="raiseMaintModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'raise_maintenance' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title">Raise Repair Ticket</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Select Impacted Asset</label>
+                    <select class="form-select" name="asset_id" required>
+                        <option value="" disabled selected>Select Asset...</option>
+                        {% for asset in user_assets %}
+                        <option value="{{ asset.id }}">{{ asset.tag }} - {{ asset.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">Issue Priority</label>
+                    <select class="form-select" name="priority" required>
+                        <option value="LOW">Low (Cosmetic/Minor)</option>
+                        <option value="MEDIUM" selected>Medium (Functional/Partial)</option>
+                        <option value="HIGH">High (Disrupted/Significant)</option>
+                        <option value="CRITICAL">Critical (Total Breakdown)</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Description of Defect</label>
+                    <textarea class="form-control" name="description" rows="4" required placeholder="Describe the physical state or operational failure in detail..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Submit Ticket</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Approve Request Modal (Requires Technician choice) -->
+<div class="modal fade" id="approveMaintModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'approve_maintenance' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="request_id" id="approve_request_id">
+            <div class="modal-header">
+                <h5 class="modal-title">Approve Maintenance & Assign Tech</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Assign Technician</label>
+                    <select class="form-select" name="technician_id" required>
+                        <option value="" disabled selected>Select staff member...</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp.id }}">{{ emp.username }} ({{ emp.get_full_name }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Approve Ticket</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Assign / Change Tech Modal -->
+<div class="modal fade" id="assignTechModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'assign_technician' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="request_id" id="assign_tech_request_id">
+            <div class="modal-header">
+                <h5 class="modal-title">Assign Maintenance Technician</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Choose Staff Technician</label>
+                    <select class="form-select" name="technician_id" required>
+                        <option value="" disabled selected>Select staff member...</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp.id }}">{{ emp.username }} ({{ emp.get_full_name }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Assign Technician</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Resolve Ticket Modal -->
+<div class="modal fade" id="resolveMaintModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'resolve_maintenance' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="request_id" id="resolve_request_id">
+            <div class="modal-header">
+                <h5 class="modal-title">Complete Maintenance Resolution</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3 text-light">
+                    Resolving ticket for asset: <strong id="resolve_asset_name" class="text-primary"></strong>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">Asset State post-repair</label>
+                    <select class="form-select" name="asset_condition" required>
+                        <option value="NEW">New</option>
+                        <option value="GOOD" selected>Good</option>
+                        <option value="FAIR">Fair</option>
+                        <option value="POOR">Poor</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Resolution Notes / Action Taken</label>
+                    <textarea class="form-control" name="resolution_notes" rows="4" required placeholder="Describe what actions were taken to fix/restore the resource..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Submit Resolution</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Prefill approve modal values
+    const approveBtns = document.querySelectorAll('.approve-maint-btn');
+    approveBtns.forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('approve_request_id').value = this.dataset.id;
+        });
+    });
+
+    // Prefill change tech modal values
+    const assignTechBtns = document.querySelectorAll('.start-maint-btn');
+    assignTechBtns.forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('assign_tech_request_id').value = this.dataset.id;
+        });
+    });
+
+    // Prefill resolve modal values
+    const resolveBtns = document.querySelectorAll('.resolve-maint-btn');
+    resolveBtns.forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('resolve_request_id').value = this.dataset.id;
+            document.getElementById('resolve_asset_name').innerText = `${this.dataset.tag} - ${this.dataset.name}`;
+        });
+    });
+
+    // Handle deep linking for raising maintenance tickets
+    window.addEventListener('DOMContentLoaded', (event) => {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('action') === 'raise') {
+            const myModal = new bootstrap.Modal(document.getElementById('raiseMaintModal'));
+            myModal.show();
+        }
+    });
+</script>
+{% endblock %}

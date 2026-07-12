@@ -1,0 +1,200 @@
+{% extends 'assetflow/base.html' %}
+
+{% block title %}Resource Bookings - AssetFlow{% endblock %}
+{% block page_title %}Resource Booking Planner{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Selection Filter and Booking Trigger -->
+    <div class="col-12 col-lg-4">
+        <div class="glass-card p-4 mb-4">
+            <h5 class="text-light mb-3">Resource Schedule View</h5>
+            <form method="get" action="{% url 'bookings' %}" id="resourceSelectForm">
+                <div class="mb-4">
+                    <label class="form-label text-secondary small">Choose Shared Resource</label>
+                    <select class="form-select" name="asset_id" onchange="document.getElementById('resourceSelectForm').submit()">
+                        <option value="" disabled {% if not selected_asset %}selected{% endif %}>Select Shared Asset...</option>
+                        {% for res in bookable_resources %}
+                        <option value="{{ res.id }}" {% if selected_asset.id == res.id %}selected{% endif %}>
+                            {{ res.name }} ({{ res.location }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </form>
+
+            <button class="btn btn-premium w-100 py-3 {% if not selected_asset %}disabled{% endif %}" data-bs-toggle="modal" data-bs-target="#newBookingModal">
+                <i class="bi bi-calendar-plus me-1"></i> Book Selected Resource
+            </button>
+        </div>
+
+        <!-- Validation Details Box -->
+        <div class="glass-card p-4" style="background: rgba(99, 102, 241, 0.03); border-color: rgba(99, 102, 241, 0.1);">
+            <h6 class="text-light mb-2"><i class="bi bi-shield-check-fill text-indigo me-2"></i>Overlap Validation Rules</h6>
+            <p class="text-secondary small mb-0" style="line-height: 1.5;">
+                The platform runs real-time overlap validation checks when scheduling. Requests overlapping existing reservations will be blocked automatically. Consecutive slots (e.g. 9:00–10:00 and 10:00-11:00) are permitted.
+            </p>
+        </div>
+    </div>
+
+    <!-- Calendar Timeline Column -->
+    <div class="col-12 col-lg-8">
+        <div class="glass-card p-4 h-100">
+            {% if selected_asset %}
+                <h5 class="text-light mb-4">Schedule Timeline: <span class="text-primary">{{ selected_asset.name }}</span></h5>
+                
+                {% if active_bookings %}
+                    <div class="timeline">
+                        {% for booking in active_bookings %}
+                        <div class="timeline-item">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <div class="fw-semibold text-light">{{ booking.booked_by.get_full_name|default:booking.booked_by.username }}</div>
+                                    <div class="small text-secondary mt-1">
+                                        <i class="bi bi-clock me-1"></i> 
+                                        {{ booking.start_time|date:"M d, Y, h:i A" }} &mdash; {{ booking.end_time|date:"h:i A" }}
+                                    </div>
+                                    <p class="text-secondary small mt-2 mb-0">{{ booking.notes|default:"No description" }}</p>
+                                </div>
+                                <span class="badge 
+                                    {% if booking.status == 'UPCOMING' %}bg-warning
+                                    {% elif booking.status == 'ONGOING' %}bg-success
+                                    {% elif booking.status == 'COMPLETED' %}bg-primary
+                                    {% else %}bg-secondary
+                                    {% endif %}">
+                                    {{ booking.get_status_display }}
+                                </span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="text-center py-5 text-secondary">
+                        <i class="bi bi-calendar-check fs-3 mb-2 d-block"></i>
+                        No active bookings scheduled for this resource. Be the first to book it!
+                    </div>
+                {% endif %}
+            {% else %}
+                <div class="text-center py-5 text-secondary h-100 d-flex flex-column align-items-center justify-content-center">
+                    <i class="bi bi-arrow-left-right fs-1 mb-3 text-secondary"></i>
+                    <h5>No Resource Selected</h5>
+                    <p class="small text-secondary mb-0">Select a bookable resource from the sidebar dropdown to view its planner timeline and schedule bookings.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- My Reservations List (Bottom Row) -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="glass-card p-4">
+            <h5 class="text-light mb-4">My Bookings History</h5>
+            <div class="table-responsive">
+                <table class="table glass-table text-light align-middle">
+                    <thead>
+                        <tr>
+                            <th>Resource</th>
+                            <th>Start Time</th>
+                            <th>End Time</th>
+                            <th>Status</th>
+                            <th>Notes</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if user_bookings %}
+                            {% for booking in user_bookings %}
+                            <tr>
+                                <td><span class="fw-bold text-primary">{{ booking.asset.name }}</span></td>
+                                <td>{{ booking.start_time|date:"M d, h:i A" }}</td>
+                                <td>{{ booking.end_time|date:"M d, h:i A" }}</td>
+                                <td>
+                                    <span class="badge 
+                                        {% if booking.status == 'UPCOMING' %}bg-warning
+                                        {% elif booking.status == 'ONGOING' %}bg-success
+                                        {% elif booking.status == 'COMPLETED' %}bg-primary
+                                        {% else %}bg-secondary
+                                        {% endif %}">
+                                        {{ booking.get_status_display }}
+                                    </span>
+                                </td>
+                                <td><small>{{ booking.notes|default:"-" }}</small></td>
+                                <td>
+                                    {% if booking.status == 'UPCOMING' or booking.status == 'ONGOING' %}
+                                    <form action="{% url 'cancel_booking' booking.id %}" method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">Cancel Slot</button>
+                                    </form>
+                                    {% else %}
+                                        <span class="text-secondary small">-</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center text-secondary py-4">You have not booked any shared resources yet.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reserve Time Slot Modal -->
+{% if selected_asset %}
+<div class="modal fade" id="newBookingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'create_booking' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="asset_id" value="{{ selected_asset.id }}">
+            <div class="modal-header">
+                <h5 class="modal-title">Book Resource: {{ selected_asset.name }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Start Date & Time</label>
+                    <input type="datetime-local" class="form-control" name="start_time" required>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">End Date & Time</label>
+                    <input type="datetime-local" class="form-control" name="end_time" required>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Purpose / Notes</label>
+                    <textarea class="form-control" name="notes" placeholder="Meeting description, training session, or project testing details" required></textarea>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Reserve Slot</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Handle deep linking for showing reservation modals
+    window.addEventListener('DOMContentLoaded', (event) => {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('action') === 'new') {
+            const selectEl = document.querySelector('select[name="asset_id"]');
+            if (selectEl && selectEl.value) {
+                const myModal = new bootstrap.Modal(document.getElementById('newBookingModal'));
+                myModal.show();
+            } else {
+                alert("Please select a resource from the dropdown first to create a booking.");
+            }
+        }
+    });
+</script>
+{% endblock %}

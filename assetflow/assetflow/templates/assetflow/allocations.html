@@ -1,0 +1,372 @@
+{% extends 'assetflow/base.html' %}
+
+{% block title %}Asset Allocations - AssetFlow{% endblock %}
+{% block page_title %}Asset Allocations & Transfers{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Quick Actions Panel -->
+    <div class="col-12">
+        <div class="glass-card p-4">
+            <h5 class="text-light mb-3">Initiate Allocation Checkout</h5>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-premium" data-bs-toggle="modal" data-bs-target="#checkoutModal">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Checkout / Allocate Asset
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Allocations Table -->
+    <div class="col-12 col-xl-8">
+        <div class="glass-card p-4">
+            <h5 class="text-light mb-4">Active Asset Allocations</h5>
+            <div class="table-responsive">
+                <table class="table glass-table text-light align-middle">
+                    <thead>
+                        <tr>
+                            <th>Asset</th>
+                            <th>Allocated To</th>
+                            <th>Allocation Date</th>
+                            <th>Expected Return</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if active_allocations %}
+                            {% for alloc in active_allocations %}
+                            <tr>
+                                <td>
+                                    <div>
+                                        <span class="fw-bold text-primary">{{ alloc.asset.tag }}</span>
+                                        <div class="text-light small fw-semibold">{{ alloc.asset.name }}</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if alloc.allocated_to %}
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-person-fill text-secondary"></i>
+                                            <span>{{ alloc.allocated_to.get_full_name|default:alloc.allocated_to.username }}</span>
+                                        </div>
+                                    {% elif alloc.allocated_department %}
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-building text-info"></i>
+                                            <span class="text-info">{{ alloc.allocated_department.name }}</span>
+                                        </div>
+                                    {% else %}
+                                        <span class="text-secondary">-</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ alloc.allocation_date|date:"M d, Y" }}</td>
+                                <td>{{ alloc.expected_return_date|date:"M d, Y"|default:"Indefinite" }}</td>
+                                <td>
+                                    {% if alloc.is_overdue %}
+                                        <span class="badge bg-danger">Overdue</span>
+                                    {% else %}
+                                        <span class="badge bg-success">On Schedule</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <button class="btn btn-premium btn-sm py-1 px-3 return-checkin-btn" 
+                                            data-id="{{ alloc.id }}"
+                                            data-tag="{{ alloc.asset.tag }}"
+                                            data-name="{{ alloc.asset.name }}"
+                                            data-bs-toggle="modal" data-bs-target="#returnModal">
+                                        Check In
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center text-secondary py-4">No active allocations found.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transfer Requests Panel -->
+    <div class="col-12 col-xl-4">
+        <div class="glass-card p-4 h-100">
+            <h5 class="text-light mb-4">Pending Transfers</h5>
+            
+            {% if pending_transfers %}
+                <div class="d-flex flex-column gap-3">
+                    {% for req in pending_transfers %}
+                    <div class="p-3 rounded-4 bg-dark border border-secondary text-light">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <span class="fw-bold text-primary">{{ req.asset.tag }}</span>
+                                <div class="small text-light">{{ req.asset.name }}</div>
+                            </div>
+                            <span class="badge bg-warning">Pending Approval</span>
+                        </div>
+                        
+                        <div class="small text-secondary mb-3">
+                            <div>From: <strong>{{ req.requested_from.username }}</strong></div>
+                            <div>To: <strong>{{ req.requested_to.username }}</strong></div>
+                            <div>Requested By: <strong>{{ req.requested_by.username }}</strong></div>
+                        </div>
+
+                        <!-- Action buttons for heads/managers -->
+                        {% if user.role == 'ADMIN' or user.role == 'ASSET_MANAGER' or user.department == req.requested_from.department %}
+                        <div class="d-flex gap-2">
+                            <form action="{% url 'process_transfer' req.id 'approve' %}" method="post" class="w-50">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-success btn-sm w-100 py-2"><i class="bi bi-check-lg"></i> Approve</button>
+                            </form>
+                            <form action="{% url 'process_transfer' req.id 'reject' %}" method="post" class="w-50">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger btn-sm w-100 py-2"><i class="bi bi-x-lg"></i> Reject</button>
+                            </form>
+                        </div>
+                        {% else %}
+                        <div class="small text-warning text-center border-top border-secondary pt-2">Waiting for Manager/Dept Head approval</div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="text-center py-5 text-secondary">
+                    <i class="bi bi-arrow-left-right fs-3 mb-2 d-block"></i>
+                    No pending asset transfer requests.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Checkout Modal -->
+<div class="modal fade" id="checkoutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'checkout_asset' %}" method="post" class="modal-content" id="checkoutForm">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title">Checkout / Allocate Asset</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Conflict warning container -->
+                <div class="alert alert-danger d-none" id="conflictWarning">
+                    <div class="d-flex align-items-start gap-2">
+                        <i class="bi bi-exclamation-triangle-fill fs-5 mt-1"></i>
+                        <div>
+                            <strong>Double Allocation Conflict!</strong>
+                            <p class="mb-2 small" id="conflictMessage"></p>
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="triggerTransferBtn">
+                                Initiate Transfer Request Instead
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Select Asset</label>
+                    <select class="form-select" name="asset_id" id="checkoutAssetSelect" required>
+                        <option value="" disabled selected>Select Available Asset</option>
+                        {% for asset in all_assets %}
+                        <option value="{{ asset.id }}" data-status="{{ asset.status }}" data-holder="{{ asset.current_holder.username|default:'' }}" data-tag="{{ asset.tag }}">
+                            {{ asset.tag }} - {{ asset.name }} ({{ asset.get_status_display }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Allocate To</label>
+                    <ul class="nav nav-pills nav-pills-premium mb-3" id="allocateTargetTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active py-1 px-3" id="target-user-tab" data-bs-toggle="pill" data-bs-target="#target-user-pane" type="button" role="tab">Employee</button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link py-1 px-3" id="target-dept-tab" data-bs-toggle="pill" data-bs-target="#target-dept-pane" type="button" role="tab">Department</button>
+                        </li>
+                    </ul>
+                    
+                    <div class="tab-content">
+                        <div class="tab-pane fade show active" id="target-user-pane" role="tabpanel">
+                            <select class="form-select" name="allocated_to_id" id="checkoutUserSelect">
+                                <option value="">Select Employee</option>
+                                {% for emp in employees %}
+                                <option value="{{ emp.id }}">{{ emp.username }} ({{ emp.get_full_name }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="tab-pane fade" id="target-dept-pane" role="tabpanel">
+                            <select class="form-select" name="allocated_dept_id" id="checkoutDeptSelect">
+                                <option value="">Select Department</option>
+                                {% for dept in departments %}
+                                <option value="{{ dept.id }}">{{ dept.name }} ({{ dept.code }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Expected Return Date (Optional)</label>
+                    <input type="date" class="form-control" name="expected_return_date">
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium" id="submitCheckoutBtn">Complete Checkout</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Return Check-in Modal -->
+<div class="modal fade" id="returnModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'return_asset' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="allocation_id" id="return_allocation_id">
+            <div class="modal-header">
+                <h5 class="modal-title">Return Asset Check-In</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3 text-light">
+                    Returning Asset: <strong id="return_asset_name" class="text-primary"></strong>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">Asset Return Condition</label>
+                    <select class="form-select" name="return_condition" required>
+                        <option value="NEW">New</option>
+                        <option value="GOOD" selected>Good</option>
+                        <option value="FAIR">Fair</option>
+                        <option value="POOR">Poor</option>
+                        <option value="DAMAGED">Damaged</option>
+                    </select>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">Check-in Notes / Condition Report</label>
+                    <textarea class="form-control" name="return_notes" required placeholder="Describe any scratches, damage, or details regarding the return."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Confirm Return</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Initiate Transfer Modal -->
+<div class="modal fade" id="transferModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="{% url 'request_transfer' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="asset_id" id="transfer_asset_id">
+            <div class="modal-header">
+                <h5 class="modal-title">Request Asset Transfer</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3 text-light">
+                    Requesting Transfer of: <strong id="transfer_asset_name" class="text-primary"></strong>
+                </div>
+                <div class="mb-3 text-secondary small">
+                    This asset is currently allocated to <strong id="transfer_current_holder" class="text-warning"></strong>. 
+                    Submitting this form triggers a Transfer Request that must be approved by the Department Head or Asset Manager.
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Transfer To (Proposed Holder)</label>
+                    <select class="form-select" name="requested_to_id" required>
+                        <option value="" disabled selected>Select Proposed Holder</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp.id }}">{{ emp.username }} ({{ emp.get_full_name }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-glass-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-premium">Submit Request</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Return button prefill
+    const returnBtns = document.querySelectorAll('.return-checkin-btn');
+    returnBtns.forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('return_allocation_id').value = this.dataset.id;
+            document.getElementById('return_asset_name').innerText = `${this.dataset.tag} - ${this.dataset.name}`;
+        });
+    });
+
+    // Conflict detection and Transfer promotion in Checkout Modal
+    const assetSelect = document.getElementById('checkoutAssetSelect');
+    const submitBtn = document.getElementById('submitCheckoutBtn');
+    const warningDiv = document.getElementById('conflictWarning');
+    const warningMsg = document.getElementById('conflictMessage');
+    const triggerTransferBtn = document.getElementById('triggerTransferBtn');
+
+    assetSelect.addEventListener('change', function() {
+        const option = this.options[this.selectedIndex];
+        const status = option.dataset.status;
+        const holder = option.dataset.holder;
+        const tag = option.dataset.tag;
+        
+        if (status === 'ALLOCATED') {
+            // Asset is already allocated! Block checkout and show transfer request option
+            warningMsg.innerHTML = `Asset <strong>${tag}</strong> is already checked out by employee <strong>${holder}</strong>. You cannot allocate it directly to another target.`;
+            warningDiv.classList.remove('d-none');
+            submitBtn.disabled = true;
+            
+            // Prefill Transfer trigger button action
+            triggerTransferBtn.onclick = function() {
+                // Close checkout modal
+                const checkoutModal = bootstrap.Modal.getInstance(document.getElementById('checkoutModal'));
+                checkoutModal.hide();
+                
+                // Open transfer modal
+                document.getElementById('transfer_asset_id').value = option.value;
+                document.getElementById('transfer_asset_name').innerText = option.text;
+                document.getElementById('transfer_current_holder').innerText = holder;
+                
+                const transferModal = new bootstrap.Modal(document.getElementById('transferModal'));
+                transferModal.show();
+            };
+        } else {
+            warningDiv.classList.add('d-none');
+            submitBtn.disabled = false;
+        }
+    });
+
+    // Handle deep linking for returns or checkout triggers
+    window.addEventListener('DOMContentLoaded', (event) => {
+        const urlParams = new URLSearchParams(window.location.search);
+        const returnAssetId = urlParams.get('return_asset_id');
+        const checkoutAssetId = urlParams.get('checkout_asset_id');
+        
+        if (returnAssetId) {
+            // Find active return checkin button for this asset and click it
+            const activeReturnBtn = document.querySelector(`.return-checkin-btn[data-id="${returnAssetId}"]`) || document.querySelector('.return-checkin-btn');
+            if (activeReturnBtn) {
+                activeReturnBtn.click();
+            }
+        } else if (checkoutAssetId) {
+            // Open checkout modal and pre-select asset
+            const checkoutModal = new bootstrap.Modal(document.getElementById('checkoutModal'));
+            checkoutModal.show();
+            setTimeout(() => {
+                assetSelect.value = checkoutAssetId;
+                assetSelect.dispatchEvent(new Event('change'));
+            }, 300);
+        }
+    });
+</script>
+{% endblock %}
